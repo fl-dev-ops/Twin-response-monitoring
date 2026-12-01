@@ -265,7 +265,7 @@ def analyze(rows):
             "worst": max((u["spoken"] for u in S if u["spoken"] is not None), default=None),
             "file_turns": sum(1 for u in S if u["cat"] == "file"),
             "interrupted": sum(1 for u in S if u["interrupted"]),
-            "end_upload": next((x["latency"] for x in T if x["name"] == "session_end_upload"), None),
+            "end_upload": next((x["latency"] for x in T if x["name"] == "session_end_upload" and x.get("latency") is not None), None),
             "models": sorted({u["model_name"] for u in S if u["model_name"]}),
         })
 
