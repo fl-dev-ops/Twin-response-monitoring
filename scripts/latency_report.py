@@ -350,7 +350,7 @@ def model_label(model_id):
 
 
 # Each coach is one studio org; spans carry its id as trainer.org.id. An org not listed shows as its short id.
-# Tabs follow this order, after All coaches (where the page opens).
+# Tabs follow this order, after All trainers (where the page opens).
 COACHES = {"bc657406-6209-4bb8-af6f-c0d8141a17a4": "Olga", "699ffaba-70fa-4fd1-a4ed-d80da8f06bff": "Vasanth",
            "4a5c5ac2-c5ff-460e-b9be-e5cc94e54c3b": "Platform Admin"}
 
@@ -421,7 +421,7 @@ ul.findings {{ padding-left:20px; margin:0; }} ul.findings li {{ margin:0 0 10px
 <body><main>
 <h1>Twin Response Monitoring - Dashboard</h1>
 <div class="sub">{esc(when(w0, '%d %b'))} → {esc(when(w1, '%d %b %Y'))} · Source: Langfuse</div>
-<div class="coaches" id="coaches" role="group" aria-label="Coach"></div>
+<div class="coaches" id="coaches" role="group" aria-label="Trainer"></div>
 <div class="chips" id="views">
   <button data-v="summary" aria-pressed="true">Summary</button>
   <button data-v="date" aria-pressed="false">By date</button>
@@ -605,7 +605,7 @@ const days = [...new Set(D.sessions.map((x) => sessionDay[x.sid]))].sort().rever
 // Model filter: a session counts under the model that answered it (its turns go with it).
 const sessionModel = Object.fromEntries(D.sessions.map((x) => [x.sid, x.model]));
 const models = [...new Set(D.sessions.map((x) => x.model).filter(Boolean))].sort();
-// The page always opens on All coaches · Summary · All models, so a call where the twin never answered (no model) still counts.
+// The page always opens on All trainers · Summary · All models, so a call where the twin never answered (no model) still counts.
 let model = 'all';
 // Coach filter: a session counts under the coach whose org it ran in.
 const sessionCoach = Object.fromEntries(D.sessions.map((x) => [x.sid, x.coach]));
@@ -615,7 +615,7 @@ let coach = 'all';
 const rank = (c) => (D.coach_order.indexOf(c) + 1) || 999;
 coaches.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
 const coachBox = document.getElementById('coaches');
-coachBox.innerHTML = ['all', ...coaches].map((c) => `<button data-c="${{esc(c)}}">${{c === 'all' ? 'All coaches' : esc(c)}}</button>`).join('');
+coachBox.innerHTML = ['all', ...coaches].map((c) => `<button data-c="${{esc(c)}}">${{c === 'all' ? 'All trainers' : esc(c)}}</button>`).join('');
 const coachBtns = [...coachBox.querySelectorAll('button')];
 const byModel = (x) => (model === 'all' || sessionModel[x.sid] === model) && (coach === 'all' || sessionCoach[x.sid] === coach);
 const modelSel = document.getElementById('model');
@@ -647,7 +647,7 @@ function draw(view, day) {{
   dateSel.hidden = view !== 'date';
   document.getElementById('bydaywrap').hidden = view !== 'summary';
   document.getElementById('standout').hidden = view !== 'summary';
-  document.getElementById('counts').textContent = `${{view === 'summary' ? 'All dates' : dayLabel(day)}} · ${{coach === 'all' ? 'All coaches' : coach}} · ${{model === 'all' ? 'All models' : model}} · ${{S.length}} session${{S.length === 1 ? '' : 's'}} · ${{T.length}} turn${{T.length === 1 ? '' : 's'}}`;
+  document.getElementById('counts').textContent = `${{view === 'summary' ? 'All dates' : dayLabel(day)}} · ${{coach === 'all' ? 'All trainers' : coach}} · ${{model === 'all' ? 'All models' : model}} · ${{S.length}} session${{S.length === 1 ? '' : 's'}} · ${{T.length}} turn${{T.length === 1 ? '' : 's'}}`;
   document.getElementById('byday').innerHTML = byDayTable();
   document.getElementById('tiles').innerHTML = tiles(list);
   document.getElementById('steps').innerHTML = stepTables(list);
