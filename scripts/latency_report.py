@@ -350,8 +350,8 @@ def model_label(model_id):
 
 
 # Each coach is one studio org; spans carry its id as trainer.org.id. An org not listed shows as its short id.
-# Tabs follow this order; the first one is where the page opens.
-COACHES = {"699ffaba-70fa-4fd1-a4ed-d80da8f06bff": "Vasanth", "bc657406-6209-4bb8-af6f-c0d8141a17a4": "Olga",
+# Tabs follow this order, after All coaches (where the page opens).
+COACHES = {"bc657406-6209-4bb8-af6f-c0d8141a17a4": "Olga", "699ffaba-70fa-4fd1-a4ed-d80da8f06bff": "Vasanth",
            "4a5c5ac2-c5ff-460e-b9be-e5cc94e54c3b": "Platform Admin"}
 
 
@@ -605,18 +605,17 @@ const days = [...new Set(D.sessions.map((x) => sessionDay[x.sid]))].sort().rever
 // Model filter: a session counts under the model that answered it (its turns go with it).
 const sessionModel = Object.fromEntries(D.sessions.map((x) => [x.sid, x.model]));
 const models = [...new Set(D.sessions.map((x) => x.model).filter(Boolean))].sort();
-// Default: the model the latest call used (what prod runs now); a choice made in the filter is remembered.
-const latest = [...D.sessions].reverse().find((x) => x.model);
-let model = latest ? latest.model : 'all';
+// The page always opens on All coaches · Summary · All models, so a call where the twin never answered (no model) still counts.
+let model = 'all';
 // Coach filter: a session counts under the coach whose org it ran in.
 const sessionCoach = Object.fromEntries(D.sessions.map((x) => [x.sid, x.coach]));
 const coaches = [...new Set(D.sessions.map((x) => x.coach).filter(Boolean))].sort();
-let coach = 'all';  // set below: the remembered choice, else the first coach
-// Coaches in COACHES order, then orgs not listed there, then All.
+let coach = 'all';
+// All first, then coaches in COACHES order, then orgs not listed there.
 const rank = (c) => (D.coach_order.indexOf(c) + 1) || 999;
 coaches.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
 const coachBox = document.getElementById('coaches');
-coachBox.innerHTML = [...coaches, 'all'].map((c) => `<button data-c="${{esc(c)}}">${{c === 'all' ? 'All coaches' : esc(c)}}</button>`).join('');
+coachBox.innerHTML = ['all', ...coaches].map((c) => `<button data-c="${{esc(c)}}">${{c === 'all' ? 'All coaches' : esc(c)}}</button>`).join('');
 const coachBtns = [...coachBox.querySelectorAll('button')];
 const byModel = (x) => (model === 'all' || sessionModel[x.sid] === model) && (coach === 'all' || sessionCoach[x.sid] === coach);
 const modelSel = document.getElementById('model');
@@ -658,15 +657,10 @@ function draw(view, day) {{
   document.getElementById('turns').innerHTML = turnsTable(T);
 }}
 let view = 'summary', day = days[0];
-try {{ const m = localStorage.getItem('latency-model'); if (m === 'all' || models.includes(m)) model = m; }} catch (e) {{}}
 modelSel.value = model;
-coach = coaches[0] || 'all';
-try {{ const c = localStorage.getItem('latency-coach'); if (c === 'all' || coaches.includes(c)) coach = c; }} catch (e) {{}}
-coachBtns.forEach((b) => b.addEventListener('click', () => {{ coach = b.dataset.c; try {{ localStorage.setItem('latency-coach', coach); }} catch (e) {{}} draw(view, day); }}));
-modelSel.addEventListener('change', () => {{ model = modelSel.value; try {{ localStorage.setItem('latency-model', model); }} catch (e) {{}} draw(view, day); }});
-try {{ view = localStorage.getItem('latency-view') || 'summary'; day = days.includes(localStorage.getItem('latency-day')) ? localStorage.getItem('latency-day') : days[0]; }} catch (e) {{}}
-const go = (v, d) => {{ view = v; day = d || day; dateSel.value = day;
-  try {{ localStorage.setItem('latency-view', view); localStorage.setItem('latency-day', day); }} catch (e) {{}} draw(view, day); }};
+coachBtns.forEach((b) => b.addEventListener('click', () => {{ coach = b.dataset.c; draw(view, day); }}));
+modelSel.addEventListener('change', () => {{ model = modelSel.value; draw(view, day); }});
+const go = (v, d) => {{ view = v; day = d || day; dateSel.value = day; draw(view, day); }};
 viewBtns.forEach((b) => b.addEventListener('click', () => go(b.dataset.v)));
 dateSel.addEventListener('change', () => go('date', dateSel.value));
 document.getElementById('byday').addEventListener('click', (e) => {{ const a = e.target.closest('[data-day]'); if (a) {{ e.preventDefault(); go('date', a.dataset.day); }} }});
