@@ -256,7 +256,7 @@ def analyze(rows):
         op = S[0] if S else None
         start_spoken = (op["speak_at"] - job["t0"]) if (op and op["speak_at"]) else None
         sessions.append({
-            "sid": sid, "type": "voice", "start": job["t0"], "duration": job["t1"] - job["t0"],
+            "sid": sid, "type": "voice", "org": job["a"].get("trainer.org.id"), "start": job["t0"], "duration": job["t1"] - job["t0"],
             "turns": len(S), "learner_turns": sum(1 for u in S if u["cat"] not in ("opening", "nudge", "cut")),
             "join": (op["at"] - job["t0"]) if op else None,
             "opening_prep": op["prep"] if op else None, "opening_hop": op["hop"] if op else None,
@@ -349,10 +349,19 @@ def model_label(model_id):
     return model_id.split("/")[-1] if model_id else None
 
 
+# Each coach is one studio org; spans carry its id as trainer.org.id. An org not listed shows as its short id.
+COACHES = {"699ffaba-70fa-4fd1-a4ed-d80da8f06bff": "Vasanth", "bc657406-6209-4bb8-af6f-c0d8141a17a4": "Olga"}
+
+
+def coach_label(org_id):
+    return COACHES.get(org_id) or (f"Org {org_id[:8]}" if org_id else None)
+
+
 def page_data(data, since):
     keep = ("sid", "type", "at", "cat", "spoken", "eot", "prep", "hop", "retrieval", "pre_speak", "model", "brain_ttft", "tts", "whole", "gen_ms",
             "decision", "tool_ms", "steps", "tools", "in", "cached", "out", "requests", "interrupted")
-    sessions = [{**x, "model": " + ".join(sorted({model_label(m) for m in x["models"]})) or None} for x in data["sessions"]]
+    sessions = [{**x, "model": " + ".join(sorted({model_label(m) for m in x["models"]})) or None,
+                 "coach": coach_label(x["org"])} for x in data["sessions"]]
     return {"since": since, "sessions": sessions, "turns": [{k: u[k] for k in keep} for u in data["turns"]]}
 
 
@@ -375,6 +384,9 @@ body {{ margin:0; background:var(--surface); color:var(--text); font:14px/1.5 -a
 main {{ max-width:1180px; margin:0 auto; padding:28px 16px 60px; }}
 h1 {{ font-size:24px; margin:0 0 4px; }} h2 {{ font-size:17px; margin:34px 0 10px; }} h3 {{ font-size:14px; margin:0 0 8px; }}
 .sub, .muted {{ color:var(--text2); }} .muted {{ font-size:12px; }}
+.coaches {{ display:flex; gap:4px; margin-top:18px; border-bottom:1px solid var(--line); overflow-x:auto; }}
+.coaches button {{ font:inherit; font-size:15px; font-weight:600; padding:10px 16px; border:0; border-bottom:2px solid transparent; margin-bottom:-1px; background:none; color:var(--text2); cursor:pointer; white-space:nowrap; }}
+.coaches button[aria-pressed="true"] {{ color:var(--text); border-bottom-color:var(--text); }}
 .chips {{ display:flex; gap:8px; margin-top:16px; flex-wrap:wrap; align-items:center; }}
 .chips button, .chips select {{ font:inherit; font-size:13px; padding:6px 14px; border-radius:999px; border:1px solid var(--line); background:var(--panel); color:var(--text); cursor:pointer; }}
 .chips button[aria-pressed="true"] {{ background:var(--text); color:var(--surface); border-color:var(--text); }}
@@ -407,6 +419,7 @@ ul.findings {{ padding-left:20px; margin:0; }} ul.findings li {{ margin:0 0 10px
 <body><main>
 <h1>Twin Response Monitoring - Dashboard</h1>
 <div class="sub">{esc(when(w0, '%d %b'))} → {esc(when(w1, '%d %b %Y'))} · Source: Langfuse</div>
+<div class="coaches" id="coaches" role="group" aria-label="Coach"></div>
 <div class="chips" id="views">
   <button data-v="summary" aria-pressed="true">Summary</button>
   <button data-v="date" aria-pressed="false">By date</button>
@@ -593,7 +606,16 @@ const models = [...new Set(D.sessions.map((x) => x.model).filter(Boolean))].sort
 // Default: the model the latest call used (what prod runs now); a choice made in the filter is remembered.
 const latest = [...D.sessions].reverse().find((x) => x.model);
 let model = latest ? latest.model : 'all';
-const byModel = (x) => model === 'all' || sessionModel[x.sid] === model;
+// Coach filter: a session counts under the coach whose org it ran in.
+const sessionCoach = Object.fromEntries(D.sessions.map((x) => [x.sid, x.coach]));
+const coaches = [...new Set(D.sessions.map((x) => x.coach).filter(Boolean))].sort();
+let coach = 'all';  // set below: the remembered choice, else the first coach
+// Named coaches first, then orgs not in COACHES, then All.
+coaches.sort((a, b) => a.startsWith('Org ') - b.startsWith('Org ') || a.localeCompare(b));
+const coachBox = document.getElementById('coaches');
+coachBox.innerHTML = [...coaches, 'all'].map((c) => `<button data-c="${{esc(c)}}">${{c === 'all' ? 'All coaches' : esc(c)}}</button>`).join('');
+const coachBtns = [...coachBox.querySelectorAll('button')];
+const byModel = (x) => (model === 'all' || sessionModel[x.sid] === model) && (coach === 'all' || sessionCoach[x.sid] === coach);
 const modelSel = document.getElementById('model');
 modelSel.innerHTML = '<option value="all">All models</option>' + models.map((m) => `<option value="${{esc(m)}}">${{esc(m)}}</option>`).join('');
 
@@ -619,10 +641,11 @@ function draw(view, day) {{
   const none = view === 'summary' ? `No tool calls since ${{SINCE}}` : `No tool calls on ${{dayLabel(day)}}`;
   const {{ S, T, list }} = types(D.sessions.filter(pick), D.turns.filter(pick), none);
   viewBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === view)));
+  coachBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.c === coach)));
   dateSel.hidden = view !== 'date';
   document.getElementById('bydaywrap').hidden = view !== 'summary';
   document.getElementById('standout').hidden = view !== 'summary';
-  document.getElementById('counts').textContent = `${{view === 'summary' ? 'All dates' : dayLabel(day)}} · ${{model === 'all' ? 'All models' : model}} · ${{S.length}} session${{S.length === 1 ? '' : 's'}} · ${{T.length}} turn${{T.length === 1 ? '' : 's'}}`;
+  document.getElementById('counts').textContent = `${{view === 'summary' ? 'All dates' : dayLabel(day)}} · ${{coach === 'all' ? 'All coaches' : coach}} · ${{model === 'all' ? 'All models' : model}} · ${{S.length}} session${{S.length === 1 ? '' : 's'}} · ${{T.length}} turn${{T.length === 1 ? '' : 's'}}`;
   document.getElementById('byday').innerHTML = byDayTable();
   document.getElementById('tiles').innerHTML = tiles(list);
   document.getElementById('steps').innerHTML = stepTables(list);
@@ -634,6 +657,9 @@ function draw(view, day) {{
 let view = 'summary', day = days[0];
 try {{ const m = localStorage.getItem('latency-model'); if (m === 'all' || models.includes(m)) model = m; }} catch (e) {{}}
 modelSel.value = model;
+coach = coaches[0] || 'all';
+try {{ const c = localStorage.getItem('latency-coach'); if (c === 'all' || coaches.includes(c)) coach = c; }} catch (e) {{}}
+coachBtns.forEach((b) => b.addEventListener('click', () => {{ coach = b.dataset.c; try {{ localStorage.setItem('latency-coach', coach); }} catch (e) {{}} draw(view, day); }}));
 modelSel.addEventListener('change', () => {{ model = modelSel.value; try {{ localStorage.setItem('latency-model', model); }} catch (e) {{}} draw(view, day); }});
 try {{ view = localStorage.getItem('latency-view') || 'summary'; day = days.includes(localStorage.getItem('latency-day')) ? localStorage.getItem('latency-day') : days[0]; }} catch (e) {{}}
 const go = (v, d) => {{ view = v; day = d || day; dateSel.value = day;
