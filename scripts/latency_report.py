@@ -350,7 +350,9 @@ def model_label(model_id):
 
 
 # Each coach is one studio org; spans carry its id as trainer.org.id. An org not listed shows as its short id.
-COACHES = {"699ffaba-70fa-4fd1-a4ed-d80da8f06bff": "Vasanth", "bc657406-6209-4bb8-af6f-c0d8141a17a4": "Olga"}
+# Tabs follow this order; the first one is where the page opens.
+COACHES = {"699ffaba-70fa-4fd1-a4ed-d80da8f06bff": "Vasanth", "bc657406-6209-4bb8-af6f-c0d8141a17a4": "Olga",
+           "4a5c5ac2-c5ff-460e-b9be-e5cc94e54c3b": "Platform Admin"}
 
 
 def coach_label(org_id):
@@ -362,7 +364,7 @@ def page_data(data, since):
             "decision", "tool_ms", "steps", "tools", "in", "cached", "out", "requests", "interrupted")
     sessions = [{**x, "model": " + ".join(sorted({model_label(m) for m in x["models"]})) or None,
                  "coach": coach_label(x["org"])} for x in data["sessions"]]
-    return {"since": since, "sessions": sessions, "turns": [{k: u[k] for k in keep} for u in data["turns"]]}
+    return {"since": since, "coach_order": list(COACHES.values()), "sessions": sessions, "turns": [{k: u[k] for k in keep} for u in data["turns"]]}
 
 
 def render(data, generated_at, window):
@@ -610,8 +612,9 @@ let model = latest ? latest.model : 'all';
 const sessionCoach = Object.fromEntries(D.sessions.map((x) => [x.sid, x.coach]));
 const coaches = [...new Set(D.sessions.map((x) => x.coach).filter(Boolean))].sort();
 let coach = 'all';  // set below: the remembered choice, else the first coach
-// Named coaches first, then orgs not in COACHES, then All.
-coaches.sort((a, b) => a.startsWith('Org ') - b.startsWith('Org ') || a.localeCompare(b));
+// Coaches in COACHES order, then orgs not listed there, then All.
+const rank = (c) => (D.coach_order.indexOf(c) + 1) || 999;
+coaches.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
 const coachBox = document.getElementById('coaches');
 coachBox.innerHTML = [...coaches, 'all'].map((c) => `<button data-c="${{esc(c)}}">${{c === 'all' ? 'All coaches' : esc(c)}}</button>`).join('');
 const coachBtns = [...coachBox.querySelectorAll('button')];
