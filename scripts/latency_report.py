@@ -362,9 +362,13 @@ def coach_label(org_id):
 def page_data(data, since):
     keep = ("sid", "type", "at", "cat", "spoken", "eot", "prep", "hop", "retrieval", "pre_speak", "model", "brain_ttft", "tts", "whole", "gen_ms",
             "decision", "tool_ms", "steps", "tools", "in", "cached", "out", "requests", "interrupted")
-    sessions = [{**x, "model": " + ".join(sorted({model_label(m) for m in x["models"]})) or None,
+    # The page is public: calls are numbered in start order instead of carrying their session id, and org ids stay out.
+    label = {x["sid"]: f"Call {i}" for i, x in enumerate(data["sessions"], 1)}
+    sessions = [{**{k: v for k, v in x.items() if k != "org"}, "sid": label[x["sid"]],
+                 "model": " + ".join(sorted({model_label(m) for m in x["models"]})) or None,
                  "coach": coach_label(x["org"])} for x in data["sessions"]]
-    return {"since": since, "coach_order": list(COACHES.values()), "sessions": sessions, "turns": [{k: u[k] for k in keep} for u in data["turns"]]}
+    turns = [{**{k: u[k] for k in keep}, "sid": label.get(u["sid"], "Call ?")} for u in data["turns"]]
+    return {"since": since, "coach_order": list(COACHES.values()), "sessions": sessions, "turns": turns}
 
 
 def render(data, generated_at, window):
@@ -573,7 +577,7 @@ function aggTable(list, S, T) {{
 }}
 
 function sessionsTable(S, T) {{
-  let h = '<tr><th>Session ID</th><th>Started (IST)</th><th class="num">Length</th><th class="num">Learner turns</th><th class="num">Start → first spoken word</th>' +
+  let h = '<tr><th>Call</th><th>Started (IST)</th><th class="num">Length</th><th class="num">Learner turns</th><th class="num">Start → first spoken word</th>' +
     '<th class="num">Turn p50</th><th class="num">Worst turn</th><th class="num">File turns</th><th class="num">Talked over</th><th>Model</th></tr>';
   for (const x of S) {{
     const plain = T.filter((u) => u.sid === x.sid && u.cat === 'plain').map((u) => u.spoken);
@@ -588,7 +592,7 @@ function turnsTable(T) {{
   let h = '<tr><th>Session</th><th>Time (IST)</th><th>Type</th><th class="num">First spoken word</th><th class="num">End of turn</th><th class="num">Brain first chunk</th>' +
     '<th class="num">Hand-off to Eve</th><th class="num">Context retrieval</th><th class="num">Model to first word</th><th class="num">TTS first audio</th>' +
     '<th class="num">Steps</th><th>Tools</th><th class="num">In tokens</th><th class="num">Cached</th><th class="num">Out tokens</th></tr>';
-  for (const u of T) h += `<tr><td><code>${{esc(u.sid.slice(-8))}}</code></td><td>${{when(u.at, true)}}</td><td>${{esc(catLabel[u.cat] || u.cat)}}${{u.interrupted ? ' · talked over' : ''}}</td>
+  for (const u of T) h += `<tr><td><code>${{esc(u.sid)}}</code></td><td>${{when(u.at, true)}}</td><td>${{esc(catLabel[u.cat] || u.cat)}}${{u.interrupted ? ' · talked over' : ''}}</td>
     <td class="num"><b>${{fmtS(u.spoken)}}</b></td><td class="num">${{fmtS(u.eot)}}</td><td class="num">${{fmtS(u.brain_ttft)}}</td><td class="num">${{fmtS(u.hop)}}</td><td class="num">${{fmtS(u.retrieval)}}</td>
     <td class="num">${{fmtS(u.model)}}</td><td class="num">${{fmtS(u.tts)}}</td>
     <td class="num">${{u.steps}}${{u.requests > 1 ? ' ×' + u.requests : ''}}</td><td>${{esc(u.tools.join(', '))}}</td>
