@@ -678,6 +678,26 @@ document.addEventListener('mousemove', (e) => {{ const t = e.target.closest('[da
 </body></html>"""
 
 
+def describe(rows):
+    """Prints to the run log (never the page): which orgs had calls, and span fields that look like a call mode."""
+    orgs, last, fields = collections.Counter(), {}, collections.defaultdict(collections.Counter)
+    for r in rows:
+        m = r.get("metadata") or {}
+        if r["name"] == "job_entrypoint":
+            org = m.get("attributes.trainer.org.id") or "(none)"
+            orgs[org] += 1
+            last[org] = max(last.get(org, ""), r["startTime"])
+        for k, v in m.items():
+            if re.search(r"role|play|mode|scenario|persona|kind|twin|org\.id", k, re.I) and not k.endswith("session.id"):
+                fields[k][str(v)[:60]] += 1
+    print("Orgs with voice calls (calls, last call UTC):", file=sys.stderr)
+    for org, n in orgs.most_common():
+        print(f"  {org}  {COACHES.get(org, 'not named yet')}  {n}  {last[org][:16]}", file=sys.stderr)
+    print("Span fields that may say role play vs twin:", file=sys.stderr)
+    for k, vals in sorted(fields.items()):
+        print(f"  {k}: " + ", ".join(f"{v} ({n})" for v, n in vals.most_common(6)), file=sys.stderr)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--days", type=float, help="only the last N days (default: everything since 10 Nov 2026 12:59 UTC)")
@@ -690,6 +710,7 @@ def main():
         print(f"Pulling prod spans from Langfuse ({f'last {args.days:g} day(s)' if args.days else 'since 10 Nov 2026'})…", file=sys.stderr)
         pull(args.days, raw_f)
     raw = json.loads(raw_f.read_text())
+    describe(raw["rows"])
     data = analyze(raw["rows"])
     generated = dt.datetime.now(IST).strftime("%d %b %H:%M IST")
     (RAW / "report-data.json").write_text(json.dumps(data, indent=1, default=str))
