@@ -350,13 +350,15 @@ def model_label(model_id):
 
 
 # Each coach is one studio org; spans carry its id as trainer.org.id. An org not listed shows as its short id.
-# Tabs follow this order, after All trainers (where the page opens).
+# A key can be the full id or the short id the page showed. Tabs follow this order, after All trainers (where the page opens).
 COACHES = {"bc657406-6209-4bb8-af6f-c0d8141a17a4": "Olga", "699ffaba-70fa-4fd1-a4ed-d80da8f06bff": "Vasanth",
-           "4a5c5ac2-c5ff-460e-b9be-e5cc94e54c3b": "Platform Admin"}
+           "4a5c5ac2-c5ff-460e-b9be-e5cc94e54c3b": "Platform Admin", "e87d9056": "Danielle"}
 
 
 def coach_label(org_id):
-    return COACHES.get(org_id) or (f"Org {org_id[:8]}" if org_id else None)
+    if not org_id:
+        return None
+    return next((name for key, name in COACHES.items() if org_id.startswith(key)), f"Org {org_id[:8]}")
 
 
 def page_data(data, since):
@@ -692,7 +694,7 @@ def describe(rows):
                 fields[k][str(v)[:60]] += 1
     print("Orgs with voice calls (calls, last call UTC):", file=sys.stderr)
     for org, n in orgs.most_common():
-        print(f"  {org}  {COACHES.get(org, 'not named yet')}  {n}  {last[org][:16]}", file=sys.stderr)
+        print(f"  {org}  {coach_label(org) if org != '(none)' else ''}  {n}  {last[org][:16]}", file=sys.stderr)
     print("Span fields that may say role play vs twin:", file=sys.stderr)
     for k, vals in sorted(fields.items()):
         print(f"  {k}: " + ", ".join(f"{v} ({n})" for v, n in vals.most_common(6)), file=sys.stderr)
