@@ -257,6 +257,9 @@ def analyze(rows):
         start_spoken = (op["speak_at"] - job["t0"]) if (op and op["speak_at"]) else None
         sessions.append({
             "sid": sid, "type": "voice", "org": job["a"].get("trainer.org.id"), "start": job["t0"], "duration": job["t1"] - job["t0"],
+            # Role play or twin, and which role play: on the call's spans since Dec 2026 (older calls have neither)
+            "agent_kind": next((x["a"]["trainer.agent_kind"] for x in T if x["a"].get("trainer.agent_kind")), None),
+            "agent_slug": next((x["a"]["trainer.agent_slug"] for x in T if x["a"].get("trainer.agent_slug")), None),
             "turns": len(S), "learner_turns": sum(1 for u in S if u["cat"] not in ("opening", "nudge", "cut")),
             "join": (op["at"] - job["t0"]) if op else None,
             "opening_prep": op["prep"] if op else None, "opening_hop": op["hop"] if op else None,
@@ -361,6 +364,11 @@ def coach_label(org_id):
     return next((name for key, name in COACHES.items() if org_id.startswith(key)), f"Org {org_id[:8]}")
 
 
+def kind_label(kind):
+    k = (kind or "").upper().replace("_", "").replace("-", "")
+    return {"ROLEPLAY": "Role play", "TWIN": "Twin"}.get(k) or (kind.title() if kind else None)
+
+
 def page_data(data, since):
     keep = ("sid", "type", "at", "cat", "spoken", "eot", "prep", "hop", "retrieval", "pre_speak", "model", "brain_ttft", "tts", "whole", "gen_ms",
             "decision", "tool_ms", "steps", "tools", "in", "cached", "out", "requests", "interrupted")
@@ -368,7 +376,7 @@ def page_data(data, since):
     label = {x["sid"]: f"Call {i}" for i, x in enumerate(data["sessions"], 1)}
     sessions = [{**{k: v for k, v in x.items() if k != "org"}, "sid": label[x["sid"]],
                  "model": " + ".join(sorted({model_label(m) for m in x["models"]})) or None,
-                 "coach": coach_label(x["org"])} for x in data["sessions"]]
+                 "coach": coach_label(x["org"]), "kind": kind_label(x.get("agent_kind"))} for x in data["sessions"]]
     turns = [{**{k: u[k] for k in keep}, "sid": label.get(u["sid"], "Call ?")} for u in data["turns"]]
     return {"since": since, "coach_order": list(COACHES.values()), "sessions": sessions, "turns": turns}
 
@@ -433,6 +441,7 @@ ul.findings {{ padding-left:20px; margin:0; }} ul.findings li {{ margin:0 0 10px
   <button data-v="date" aria-pressed="false">By date</button>
   <select id="date" aria-label="Date" hidden></select>
   <select id="model" aria-label="Model"></select>
+  <select id="kind" aria-label="Call type"></select>
 </div>
 <div class="sub" id="counts" style="margin-top:8px"></div>
 <div class="tiles" id="tiles"></div>
@@ -580,12 +589,12 @@ function aggTable(list, S, T) {{
 
 function sessionsTable(S, T) {{
   let h = '<tr><th>Call</th><th>Started (IST)</th><th class="num">Length</th><th class="num">Learner turns</th><th class="num">Start → first spoken word</th>' +
-    '<th class="num">Turn p50</th><th class="num">Worst turn</th><th class="num">File turns</th><th class="num">Talked over</th><th>Model</th></tr>';
+    '<th class="num">Turn p50</th><th class="num">Worst turn</th><th class="num">File turns</th><th class="num">Talked over</th><th>Type</th><th>Model</th></tr>';
   for (const x of S) {{
     const plain = T.filter((u) => u.sid === x.sid && u.cat === 'plain').map((u) => u.spoken);
     h += `<tr><td><code>${{esc(x.sid)}}</code></td><td>${{when(x.start)}}</td><td class="num">${{fmtS(x.duration, 0)}}</td><td class="num">${{x.learner_turns}}</td>
       <td class="num">${{fmtS(x.start_spoken)}}</td><td class="num">${{fmtS(pct(plain, .5))}}</td><td class="num">${{fmtS(x.worst)}}</td>
-      <td class="num">${{x.file_turns || ''}}</td><td class="num">${{x.interrupted || ''}}</td><td>${{esc(x.model || '—')}}</td></tr>`;
+      <td class="num">${{x.file_turns || ''}}</td><td class="num">${{x.interrupted || ''}}</td><td>${{esc([x.kind, x.agent_slug].filter(Boolean).join(' · ') || '—')}}</td><td>${{esc(x.model || '—')}}</td></tr>`;
   }}
   return h;
 }}
@@ -623,7 +632,14 @@ coaches.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
 const coachBox = document.getElementById('coaches');
 coachBox.innerHTML = ['all', ...coaches].map((c) => `<button data-c="${{esc(c)}}">${{c === 'all' ? 'All trainers' : esc(c)}}</button>`).join('');
 const coachBtns = [...coachBox.querySelectorAll('button')];
-const byModel = (x) => (model === 'all' || sessionModel[x.sid] === model) && (coach === 'all' || sessionCoach[x.sid] === coach);
+// Call type filter: Twin or Role play, from trainer.agent_kind; calls from before it was traced count as Not marked.
+const sessionKind = Object.fromEntries(D.sessions.map((x) => [x.sid, x.kind || 'Not marked']));
+const kinds = [...new Set(Object.values(sessionKind))].sort((a, b) => (a === 'Not marked') - (b === 'Not marked') || a.localeCompare(b));
+let kind = 'all';
+const byModel = (x) => (model === 'all' || sessionModel[x.sid] === model) && (coach === 'all' || sessionCoach[x.sid] === coach)
+  && (kind === 'all' || sessionKind[x.sid] === kind);
+const kindSel = document.getElementById('kind');
+kindSel.innerHTML = '<option value="all">Twin + Role play</option>' + kinds.map((k) => `<option value="${{esc(k)}}">${{esc(k)}}</option>`).join('');
 const modelSel = document.getElementById('model');
 modelSel.innerHTML = '<option value="all">All models</option>' + models.map((m) => `<option value="${{esc(m)}}">${{esc(m)}}</option>`).join('');
 
@@ -653,7 +669,7 @@ function draw(view, day) {{
   dateSel.hidden = view !== 'date';
   document.getElementById('bydaywrap').hidden = view !== 'summary';
   document.getElementById('standout').hidden = view !== 'summary';
-  document.getElementById('counts').textContent = `${{view === 'summary' ? 'All dates' : dayLabel(day)}} · ${{coach === 'all' ? 'All trainers' : coach}} · ${{model === 'all' ? 'All models' : model}} · ${{S.length}} session${{S.length === 1 ? '' : 's'}} · ${{T.length}} turn${{T.length === 1 ? '' : 's'}}`;
+  document.getElementById('counts').textContent = `${{view === 'summary' ? 'All dates' : dayLabel(day)}} · ${{coach === 'all' ? 'All trainers' : coach}} · ${{model === 'all' ? 'All models' : model}} · ${{kind === 'all' ? 'Twin + Role play' : kind}} · ${{S.length}} session${{S.length === 1 ? '' : 's'}} · ${{T.length}} turn${{T.length === 1 ? '' : 's'}}`;
   document.getElementById('byday').innerHTML = byDayTable();
   document.getElementById('tiles').innerHTML = tiles(list);
   document.getElementById('steps').innerHTML = stepTables(list);
@@ -666,6 +682,7 @@ let view = 'summary', day = days[0];
 modelSel.value = model;
 coachBtns.forEach((b) => b.addEventListener('click', () => {{ coach = b.dataset.c; draw(view, day); }}));
 modelSel.addEventListener('change', () => {{ model = modelSel.value; draw(view, day); }});
+kindSel.addEventListener('change', () => {{ kind = kindSel.value; draw(view, day); }});
 const go = (v, d) => {{ view = v; day = d || day; dateSel.value = day; draw(view, day); }};
 viewBtns.forEach((b) => b.addEventListener('click', () => go(b.dataset.v)));
 dateSel.addEventListener('change', () => go('date', dateSel.value));
@@ -690,7 +707,7 @@ def describe(rows):
             orgs[org] += 1
             last[org] = max(last.get(org, ""), r["startTime"])
         for k, v in m.items():
-            if re.search(r"role|play|mode|scenario|persona|kind|twin|org\.id", k, re.I) and not k.endswith("session.id"):
+            if re.search(r"role|play|mode|scenario|persona|kind|slug|twin|org\.id", k, re.I) and not k.endswith("session.id"):
                 fields[k][str(v)[:60]] += 1
     print("Orgs with voice calls (calls, last call UTC):", file=sys.stderr)
     for org, n in orgs.most_common():
