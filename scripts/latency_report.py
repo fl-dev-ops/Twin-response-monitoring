@@ -441,7 +441,7 @@ ul.findings {{ padding-left:20px; margin:0; }} ul.findings li {{ margin:0 0 10px
   <button data-v="date" aria-pressed="false">By date</button>
   <select id="date" aria-label="Date" hidden></select>
   <select id="model" aria-label="Model"></select>
-  <select id="kind" aria-label="Call type"></select>
+  <select id="kind" aria-label="Type"></select>
 </div>
 <div class="sub" id="counts" style="margin-top:8px"></div>
 <div class="tiles" id="tiles"></div>
@@ -632,14 +632,14 @@ coaches.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
 const coachBox = document.getElementById('coaches');
 coachBox.innerHTML = ['all', ...coaches].map((c) => `<button data-c="${{esc(c)}}">${{c === 'all' ? 'All trainers' : esc(c)}}</button>`).join('');
 const coachBtns = [...coachBox.querySelectorAll('button')];
-// Call type filter: Twin or Role play, from trainer.agent_kind; calls from before it was traced count as Not marked.
+// Type filter: Twin or Role play, from trainer.agent_kind; calls from before it was traced count as Not marked.
 const sessionKind = Object.fromEntries(D.sessions.map((x) => [x.sid, x.kind || 'Not marked']));
 const kinds = [...new Set(Object.values(sessionKind))].sort((a, b) => (a === 'Not marked') - (b === 'Not marked') || a.localeCompare(b));
 let kind = 'all';
 const byModel = (x) => (model === 'all' || sessionModel[x.sid] === model) && (coach === 'all' || sessionCoach[x.sid] === coach)
   && (kind === 'all' || sessionKind[x.sid] === kind);
 const kindSel = document.getElementById('kind');
-kindSel.innerHTML = '<option value="all">Twin + Role play</option>' + kinds.map((k) => `<option value="${{esc(k)}}">${{esc(k)}}</option>`).join('');
+kindSel.innerHTML = '<option value="all">All types</option>' + kinds.map((k) => `<option value="${{esc(k)}}">${{esc(k)}}</option>`).join('');
 const modelSel = document.getElementById('model');
 modelSel.innerHTML = '<option value="all">All models</option>' + models.map((m) => `<option value="${{esc(m)}}">${{esc(m)}}</option>`).join('');
 
@@ -669,7 +669,7 @@ function draw(view, day) {{
   dateSel.hidden = view !== 'date';
   document.getElementById('bydaywrap').hidden = view !== 'summary';
   document.getElementById('standout').hidden = view !== 'summary';
-  document.getElementById('counts').textContent = `${{view === 'summary' ? 'All dates' : dayLabel(day)}} · ${{coach === 'all' ? 'All trainers' : coach}} · ${{model === 'all' ? 'All models' : model}} · ${{kind === 'all' ? 'Twin + Role play' : kind}} · ${{S.length}} session${{S.length === 1 ? '' : 's'}} · ${{T.length}} turn${{T.length === 1 ? '' : 's'}}`;
+  document.getElementById('counts').textContent = `${{view === 'summary' ? 'All dates' : dayLabel(day)}} · ${{coach === 'all' ? 'All trainers' : coach}} · ${{model === 'all' ? 'All models' : model}} · ${{kind === 'all' ? 'All types' : kind}} · ${{S.length}} session${{S.length === 1 ? '' : 's'}} · ${{T.length}} turn${{T.length === 1 ? '' : 's'}}`;
   document.getElementById('byday').innerHTML = byDayTable();
   document.getElementById('tiles').innerHTML = tiles(list);
   document.getElementById('steps').innerHTML = stepTables(list);
