@@ -634,7 +634,8 @@ coachBox.innerHTML = ['all', ...coaches].map((c) => `<button data-c="${{esc(c)}}
 const coachBtns = [...coachBox.querySelectorAll('button')];
 // Type filter: Twin or Role play, from trainer.agent_kind; calls from before it was traced count as Not marked.
 const sessionKind = Object.fromEntries(D.sessions.map((x) => [x.sid, x.kind || 'Not marked']));
-const kinds = [...new Set(Object.values(sessionKind))].sort((a, b) => (a === 'Not marked') - (b === 'Not marked') || a.localeCompare(b));
+// Twin and Role play are always offered, even before either has a call.
+const kinds = [...new Set(['Twin', 'Role play', ...Object.values(sessionKind)])].sort((a, b) => (a === 'Not marked') - (b === 'Not marked') || (a !== 'Twin') - (b !== 'Twin') || a.localeCompare(b));
 let kind = 'all';
 const byModel = (x) => (model === 'all' || sessionModel[x.sid] === model) && (coach === 'all' || sessionCoach[x.sid] === coach)
   && (kind === 'all' || sessionKind[x.sid] === kind);
