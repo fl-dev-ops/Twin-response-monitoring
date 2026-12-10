@@ -420,15 +420,14 @@ h1 {{ font-size:24px; margin:0 0 4px; }} h2 {{ font-size:17px; margin:34px 0 10p
 .steps tr.total td {{ font-weight:650; border-bottom:none; }}
 .chart {{ width:100%; height:auto; display:block; }}
 .chart .grid {{ stroke:var(--line); }} .chart .tick {{ fill:var(--muted); font-size:11px; }} .chart .lab {{ fill:var(--text); font-size:12.5px; font-weight:600; }}
-.trend .band {{ fill:var(--c1); opacity:.12; }} .trend .line {{ fill:none; stroke:var(--c1); stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }}
-.trend .pt {{ fill:var(--c1); stroke:var(--panel); stroke-width:2; }} .trend .pt.few {{ fill:var(--panel); stroke:var(--c1); stroke-width:1.5; }}
+.trend .line {{ fill:none; stroke:var(--c1); stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }}
+.trend .pt {{ fill:var(--c1); stroke:var(--panel); stroke-width:2; }} .trend .pt.few {{ fill:var(--panel); stroke:var(--muted); stroke-width:1.5; }}
 .trend .val {{ fill:var(--text); font-size:12px; font-weight:600; }} .trend .ms {{ stroke:var(--muted); }} .trend .mst {{ fill:var(--text2); font-size:11px; }}
 .trend .hair {{ stroke:var(--text2); opacity:0; }} .trend .day:hover .hair {{ opacity:.6; }}
 .trendhead {{ display:flex; flex-wrap:wrap; gap:6px 28px; align-items:baseline; margin-bottom:10px; }}
 .trendhead .big {{ font-size:30px; font-weight:650; }} .trendhead .delta {{ font-weight:600; }}
-.legend .lk {{ display:inline-block; width:14px; height:2px; background:var(--c1); vertical-align:3px; margin-right:5px; }}
-.legend .bk {{ display:inline-block; width:12px; height:10px; background:var(--c1); opacity:.2; vertical-align:-1px; margin-right:5px; }}
-.legend .hk {{ display:inline-block; width:9px; height:9px; border-radius:50%; border:1.5px solid var(--c1); vertical-align:-1px; margin-right:5px; }}
+.legend .dk {{ display:inline-block; width:9px; height:9px; border-radius:50%; background:var(--c1); vertical-align:-1px; margin-right:5px; }}
+.legend .hk {{ display:inline-block; width:9px; height:9px; border-radius:50%; border:1.5px solid var(--muted); vertical-align:-1px; margin-right:5px; }}
 .chart .p50 {{ stroke:var(--text); stroke-width:2; }} .chart .p50t {{ fill:var(--text2); font-size:11px; }}
 .legend {{ display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12px; color:var(--text2); margin-top:6px; }}
 .legend i {{ display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:5px; vertical-align:-1px; }}
@@ -461,8 +460,8 @@ ul.findings {{ padding-left:20px; margin:0; }} ul.findings li {{ margin:0 0 10px
 
 <div id="trendwrap"><h2>Reply time, day by day</h2>
 <div class="card"><div class="trendhead" id="trendhead"></div><div id="trend"></div>
-<div class="legend"><span><span class="lk"></span>Line: the usual reply time that day (half the replies were faster)</span><span><span class="bk"></span>Shaded area: how slow the slower replies got (4 in 5 were faster than its top edge)</span><span><span class="hk"></span>Hollow dot: too few calls that day to count (under 3 calls or 10 replies)</span></div>
-<div class="muted" style="margin-top:4px">Learner turns with no tool call: learner stops speaking → twin starts speaking. Dates in IST. Hover a day for its numbers; the By day table below has every value.</div></div></div>
+<div class="legend"><span><span class="dk"></span>Usual reply time that day</span><span><span class="hk"></span>Day with too few calls to count (under 3 calls or 10 replies)</span></div>
+<div class="muted" style="margin-top:4px">Learner turns with no tool call: learner stops speaking → twin starts speaking. Dates in IST. The usual reply time is the middle one: half the replies that day were faster. Hover a day for its numbers; the By day table below has every value.</div></div></div>
 
 <div id="bydaywrap"><h2>By day</h2>
 <div class="card scroll"><table id="byday"></table>
@@ -584,7 +583,7 @@ function scatter(list) {{
   return out + '</svg>';
 }}
 
-// Daily trend: p50 line + p80 band over days with enough calls; quiet days show hollow and stay off the line,
+// Daily trend: p50 line over days with enough calls; quiet days show hollow and stay off the line,
 // so one slow call can't swing it.
 const quiet = (p) => p.n < 10 || p.calls < 3;
 const dayMs = (d) => Date.parse(d + 'T12:00:00+05:30');
@@ -608,7 +607,7 @@ function trend(T) {{
   }}
   const W = 760, H = 260, L = 34, R = 14, TOP = 22, B = 26;
   const ref = good.length ? good : pts;
-  const top = Math.max(2, Math.ceil(Math.max(...ref.map((p) => p.p80)) / 1000 + 0.5));
+  const top = Math.max(2, Math.ceil(Math.max(...ref.map((p) => p.p50)) / 1000 + 1));
   const span = Math.max(864e5, t1 - t0);
   const X = (d) => L + (W - L - R) * (pts.length === 1 ? .5 : (dayMs(d) - t0) / span);
   const Y = (ms) => TOP + (H - TOP - B) * (1 - Math.min(ms, top * 1000) / (top * 1000));
@@ -626,7 +625,6 @@ function trend(T) {{
     out += `<line x1="${{X(d)}}" x2="${{X(d)}}" y1="${{TOP - 6}}" y2="${{H - B}}" class="ms"/><text x="${{X(d) + 5}}" y="${{TOP - 8}}" class="mst">${{esc(label)}}</text>`;
   }}
   if (good.length > 1) {{
-    out += `<path class="band" d="M${{good.map((p) => `${{X(p.d)}},${{Y(p.p80)}}`).join('L')}}L${{good.slice().reverse().map((p) => `${{X(p.d)}},${{Y(p.p50)}}`).join('L')}}Z"/>`;
     out += `<path class="line" d="M${{good.map((p) => `${{X(p.d)}},${{Y(p.p50)}}`).join('L')}}"/>`;
   }}
   const colW = Math.max(10, (W - L - R) / Math.max(1, span / 864e5));
