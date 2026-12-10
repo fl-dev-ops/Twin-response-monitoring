@@ -358,6 +358,10 @@ COACHES = {"bc657406-6209-4bb8-af6f-c0d8141a17a4": "Olga", "699ffaba-70fa-4fd1-a
            "4a5c5ac2-c5ff-460e-b9be-e5cc94e54c3b": "Platform Admin", "e87d9056": "Danielle"}
 
 
+# Marked on the daily chart: (IST date, what changed). Add a line here when a latency change ships.
+MILESTONES = [("2026-11-12", "Every call on DeepSeek V4.1 Flash")]
+
+
 def coach_label(org_id):
     if not org_id:
         return None
@@ -378,7 +382,7 @@ def page_data(data, since):
                  "model": " + ".join(sorted({model_label(m) for m in x["models"]})) or None,
                  "coach": coach_label(x["org"]), "kind": kind_label(x.get("agent_kind"))} for x in data["sessions"]]
     turns = [{**{k: u[k] for k in keep}, "sid": label.get(u["sid"], "Call ?")} for u in data["turns"]]
-    return {"since": since, "coach_order": list(COACHES.values()), "sessions": sessions, "turns": turns}
+    return {"since": since, "coach_order": list(COACHES.values()), "milestones": MILESTONES, "sessions": sessions, "turns": turns}
 
 
 def render(data, generated_at, window):
@@ -416,6 +420,15 @@ h1 {{ font-size:24px; margin:0 0 4px; }} h2 {{ font-size:17px; margin:34px 0 10p
 .steps tr.total td {{ font-weight:650; border-bottom:none; }}
 .chart {{ width:100%; height:auto; display:block; }}
 .chart .grid {{ stroke:var(--line); }} .chart .tick {{ fill:var(--muted); font-size:11px; }} .chart .lab {{ fill:var(--text); font-size:12.5px; font-weight:600; }}
+.trend .band {{ fill:var(--c1); opacity:.12; }} .trend .line {{ fill:none; stroke:var(--c1); stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }}
+.trend .pt {{ fill:var(--c1); stroke:var(--panel); stroke-width:2; }} .trend .pt.few {{ fill:var(--panel); stroke:var(--c1); stroke-width:1.5; }}
+.trend .val {{ fill:var(--text); font-size:12px; font-weight:600; }} .trend .ms {{ stroke:var(--muted); }} .trend .mst {{ fill:var(--text2); font-size:11px; }}
+.trend .hair {{ stroke:var(--text2); opacity:0; }} .trend .day:hover .hair {{ opacity:.6; }}
+.trendhead {{ display:flex; flex-wrap:wrap; gap:6px 28px; align-items:baseline; margin-bottom:10px; }}
+.trendhead .big {{ font-size:30px; font-weight:650; }} .trendhead .delta {{ font-weight:600; }}
+.legend .lk {{ display:inline-block; width:14px; height:2px; background:var(--c1); vertical-align:3px; margin-right:5px; }}
+.legend .bk {{ display:inline-block; width:12px; height:10px; background:var(--c1); opacity:.2; vertical-align:-1px; margin-right:5px; }}
+.legend .hk {{ display:inline-block; width:9px; height:9px; border-radius:50%; border:1.5px solid var(--c1); vertical-align:-1px; margin-right:5px; }}
 .chart .p50 {{ stroke:var(--text); stroke-width:2; }} .chart .p50t {{ fill:var(--text2); font-size:11px; }}
 .legend {{ display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12px; color:var(--text2); margin-top:6px; }}
 .legend i {{ display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:5px; vertical-align:-1px; }}
@@ -445,6 +458,11 @@ ul.findings {{ padding-left:20px; margin:0; }} ul.findings li {{ margin:0 0 10px
 </div>
 <div class="sub" id="counts" style="margin-top:8px"></div>
 <div class="tiles" id="tiles"></div>
+
+<div id="trendwrap"><h2>Reply time, day by day</h2>
+<div class="card"><div class="trendhead" id="trendhead"></div><div id="trend"></div>
+<div class="legend"><span><span class="lk"></span>Typical reply (p50)</span><span><span class="bk"></span>Up to p80 (4 in 5 replies are faster)</span><span><span class="hk"></span>Quiet day (under 3 calls or 10 turns): not on the line</span></div>
+<div class="muted" style="margin-top:4px">Learner turns with no tool call: learner stops speaking → twin starts speaking. Dates in IST. Hover a day for its numbers; the By day table below has every value.</div></div></div>
 
 <div id="bydaywrap"><h2>By day</h2>
 <div class="card scroll"><table id="byday"></table>
@@ -566,6 +584,65 @@ function scatter(list) {{
   return out + '</svg>';
 }}
 
+// Daily trend: p50 line + p80 band over days with enough calls; quiet days show hollow and stay off the line,
+// so one slow call can't swing it.
+const quiet = (p) => p.n < 10 || p.calls < 3;
+const dayMs = (d) => Date.parse(d + 'T12:00:00+05:30');
+const shortDay = (d) => new Date(dayMs(d)).toLocaleDateString('en-GB', {{ ...TZ, day: 'numeric', month: 'short' }});
+function trend(T) {{
+  const by = {{}};
+  for (const u of T) if (u.cat === 'plain' && u.spoken != null) (by[sessionDay[u.sid]] ||= []).push(u);
+  const pts = Object.keys(by).sort().map((d) => ({{ d, n: by[d].length, calls: new Set(by[d].map((u) => u.sid)).size,
+    p50: pct(by[d].map((u) => u.spoken), .5), p80: pct(by[d].map((u) => u.spoken), .8) }}));
+  if (!pts.length) return {{ head: '', svg: '<div class="muted">No learner turns for this selection.</div>' }};
+  const good = pts.filter((p) => !quiet(p));
+  // Headline: last 7 days against the first 7, pooled, once there are two separate weeks to compare
+  const t0 = dayMs(pts[0].d), t1 = dayMs(pts[pts.length - 1].d), WEEK = 7 * 864e5;
+  const pool = (f) => pct(T.filter((u) => u.cat === 'plain' && u.spoken != null && f(dayMs(sessionDay[u.sid]))).map((u) => u.spoken), .5);
+  const recent = pool((t) => t > t1 - WEEK), first = pool((t) => t < t0 + WEEK);
+  let head = `<div><div class="tlabel">Typical reply, last 7 days</div><div class="big">${{fmtS(recent)}}</div></div>`;
+  if (t1 - t0 >= 2 * WEEK && first != null && recent != null) {{
+    const ch = Math.round(100 * (first - recent) / first);
+    head += `<div><div class="tlabel">First week (${{shortDay(pts[0].d)}} – ${{shortDay(new Date(t0 + 6 * 864e5).toLocaleDateString('en-CA', TZ))}})</div><div class="big">${{fmtS(first)}}</div></div>
+      <div class="delta">${{ch >= 0 ? `${{ch}}% faster` : `${{-ch}}% slower`}} (${{fmtS(Math.abs(first - recent))}} ${{ch >= 0 ? 'less' : 'more'}} per reply)</div>`;
+  }}
+  const W = 760, H = 260, L = 34, R = 14, TOP = 22, B = 26;
+  const ref = good.length ? good : pts;
+  const top = Math.max(2, Math.ceil(Math.max(...ref.map((p) => p.p80)) / 1000 + 0.5));
+  const span = Math.max(864e5, t1 - t0);
+  const X = (d) => L + (W - L - R) * (pts.length === 1 ? .5 : (dayMs(d) - t0) / span);
+  const Y = (ms) => TOP + (H - TOP - B) * (1 - Math.min(ms, top * 1000) / (top * 1000));
+  let out = `<svg viewBox="0 0 ${{W}} ${{H}}" class="chart trend" role="img" aria-label="Typical reply time per day">`;
+  for (let s = 0; s <= top; s++) out += `<line x1="${{L}}" x2="${{W - R}}" y1="${{Y(s * 1000)}}" y2="${{Y(s * 1000)}}" class="grid"/><text x="${{L - 6}}" y="${{Y(s * 1000) + 4}}" class="tick" text-anchor="end">${{s}} s</text>`;
+  // x ticks: about weekly, from the first day
+  const step = Math.max(1, Math.round(span / 864e5 / 5));
+  for (let t = t0; t <= t1 + 1; t += step * 864e5) {{
+    const d = new Date(t).toLocaleDateString('en-CA', TZ);
+    out += `<text x="${{X(d)}}" y="${{H - 6}}" class="tick" text-anchor="middle">${{shortDay(d)}}</text>`;
+  }}
+  for (const [d, label] of (D.milestones || [])) {{
+    if (dayMs(d) < t0 || dayMs(d) > t1) continue;
+    out += `<line x1="${{X(d)}}" x2="${{X(d)}}" y1="${{TOP - 6}}" y2="${{H - B}}" class="ms"/><text x="${{X(d) + 5}}" y="${{TOP - 8}}" class="mst">${{esc(label)}}</text>`;
+  }}
+  if (good.length > 1) {{
+    out += `<path class="band" d="M${{good.map((p) => `${{X(p.d)}},${{Y(p.p80)}}`).join('L')}}L${{good.slice().reverse().map((p) => `${{X(p.d)}},${{Y(p.p50)}}`).join('L')}}Z"/>`;
+    out += `<path class="line" d="M${{good.map((p) => `${{X(p.d)}},${{Y(p.p50)}}`).join('L')}}"/>`;
+  }}
+  const colW = Math.max(10, (W - L - R) / Math.max(1, span / 864e5));
+  for (const p of pts) {{
+    const few = quiet(p), x = X(p.d);
+    const tip = `${{dayLabel(p.d)}}\\nTypical (p50) ${{fmtS(p.p50)}} · p80 ${{fmtS(p.p80)}}\\n${{p.n}} turn${{p.n === 1 ? '' : 's'}} in ${{p.calls}} call${{p.calls === 1 ? '' : 's'}}${{few ? '\\nQuiet day (under 3 calls or 10 turns): not on the line' : ''}}`;
+    out += `<g class="day" data-tip="${{esc(tip)}}"><rect x="${{x - colW / 2}}" y="${{TOP}}" width="${{colW}}" height="${{H - TOP - B}}" fill="transparent"/>
+      <line x1="${{x}}" x2="${{x}}" y1="${{TOP}}" y2="${{H - B}}" class="hair"/>
+      <circle cx="${{x}}" cy="${{Y(p.p50)}}" r="${{few ? 3.5 : 4.5}}" class="pt${{few ? ' few' : ''}}"/></g>`;
+  }}
+  // Label only the first and last day on the line
+  const ends = good.length ? [good[0], good[good.length - 1]] : [];
+  for (const [i, p] of ends.entries()) if (i === 0 || p !== ends[0])
+    out += `<text x="${{X(p.d)}}" y="${{Y(p.p50) - 10}}" class="val" text-anchor="${{i === 0 ? 'start' : 'end'}}">${{fmtS(p.p50)}}</text>`;
+  return {{ head, svg: out + '</svg>' }};
+}}
+
 function aggTable(list, S, T) {{
   const row = (label, xs, note = '', sub = false) => {{ xs = vals(xs);
     return xs.length ? `<tr><td class="${{sub ? 'sub1' : ''}}">${{esc(label)}}${{note ? `<div class="muted">${{esc(note)}}</div>` : ''}}</td><td class="num">${{xs.length}}</td>
@@ -669,6 +746,8 @@ function draw(view, day) {{
   coachBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.c === coach)));
   dateSel.hidden = view !== 'date';
   document.getElementById('bydaywrap').hidden = view !== 'summary';
+  document.getElementById('trendwrap').hidden = view !== 'summary';
+  if (view === 'summary') {{ const tr = trend(T); document.getElementById('trendhead').innerHTML = tr.head; document.getElementById('trend').innerHTML = tr.svg; }}
   document.getElementById('standout').hidden = view !== 'summary';
   document.getElementById('counts').textContent = `${{view === 'summary' ? 'All dates' : dayLabel(day)}} · ${{coach === 'all' ? 'All trainers' : coach}} · ${{model === 'all' ? 'All models' : model}} · ${{kind === 'all' ? 'All types' : kind}} · ${{S.length}} session${{S.length === 1 ? '' : 's'}} · ${{T.length}} turn${{T.length === 1 ? '' : 's'}}`;
   document.getElementById('byday').innerHTML = byDayTable();
